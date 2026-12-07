@@ -1,0 +1,70 @@
+name: Build Unity 3D URP Android APK (arm64-v8a)
+
+on:
+  push:
+    branches: [ "main", "master" ]
+  workflow_dispatch:
+
+jobs:
+  build-unity-android:
+    name: Build Tehran Crimes Unity URP APK (IL2CPP arm64-v8a)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout Unity Project
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Verify Unity License Secrets
+        run: |
+          if [ -z "${{ secrets.UNITY_LICENSE }}" ]; then
+            echo "::error::UNITY_LICENSE secret is missing! Run the 'Request Unity Personal License (.alf)' workflow first, upload the .alf file to https://license.unity3d.com/manual to get your free .ulf file, then save its contents in Repository Settings -> Secrets -> UNITY_LICENSE (along with UNITY_EMAIL and UNITY_PASSWORD)."
+            exit 1
+          fi
+
+      - name: Cache Unity Library
+        uses: actions/cache@v4
+        with:
+          path: Library
+          key: unity-2022.3.42f1-android-${{ hashFiles('Packages/manifest.json', 'Assets/Resources/**') }}
+          restore-keys: |
+            unity-2022.3.42f1-android-
+
+      - name: Build Unity URP Android APK (IL2CPP arm64-v8a)
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          unityVersion: 2022.3.42f1
+          targetPlatform: Android
+          androidExportType: androidPackage
+          buildName: TehranCrimesUnity-v1.0.0-arm64-v8a
+          buildMethod: TehranCrimes.Editor.AndroidAutoBuild.BuildArm64Apk
+
+      - name: Upload Unity APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TehranCrimesUnity-URP-arm64-v8a-APK
+          path: build/Android/*.apk
+          retention-days: 30
+
+      - name: Publish GitHub Release with Unity URP APK
+        uses: softprops/action-gh-release@v2
+        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
+        with:
+          tag_name: v1.0.0
+          name: "Tehran Crimes Unity 3D URP v1.0.0 (arm64-v8a APK)"
+          body: |
+            نسخه حرفه‌ای **Unity 2022.3 LTS + Universal Render Pipeline (URP)** بازی **تهران کرایمز آنلاین (بر اساس LAC)** با معماری ۶۴بیتی **`arm64-v8a` (IL2CPP)**:
+            - گرافیک فوق‌العاده بالا با URP: سایه‌های نرم ۴-کاسکیدی، ACES Filmic، Bloom، Reflection Probe برای بازتاب واقعی روی بدنه ماشین‌های ایرانی، مه جوی و آسمان داینامیک
+            - مدل‌های سه‌بعدی High-Poly نرم و تکسچرهای PBR 1024×1024 با Normal Map و Emission شب
+            - فیزیک واقعی **`WheelCollider`** ماشین‌های ایرانی + موتور + هلیکوپتر Bell-412 + هواپیمای سسنا
+            - **Active Ragdoll** واقعی با `CharacterJoint`، کمبو مشت و لگد، ۹ تفنگ، تیونینگ قطعات، ۶ کاراکتر، ۵ مود LAC و اسکن خودکار رنج وای‌فای روی **پورت 7000**
+          files: build/Android/*.apk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
