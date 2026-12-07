@@ -31,7 +31,10 @@ namespace TehranCrimes.Core
         private void Awake()
         {
             Instance = this;
-            _litShader = Shader.Find("Universal Render Pipeline/Lit");
+            var keepMat = Resources.Load<Material>("ShaderKeep/URP_Lit_Normal_Emissive");
+            if (keepMat != null && keepMat.shader != null)
+                _litShader = keepMat.shader;
+            if (_litShader == null) _litShader = Shader.Find("Universal Render Pipeline/Lit");
             if (_litShader == null) _litShader = Shader.Find("Standard");
             SetupGraphicsPipeline();
         }
@@ -53,11 +56,20 @@ namespace TehranCrimes.Core
             SunLight.shadowNormalBias = 0.4f;
 
             // Procedural Atmospheric Skybox
-            var skyShader = Shader.Find("Skybox/Procedural");
-            if (skyShader != null)
+            var keepSky = Resources.Load<Material>("ShaderKeep/Tehran_Skybox_Procedural");
+            if (keepSky != null)
             {
-                _skyMat = new Material(skyShader);
+                _skyMat = new Material(keepSky);
                 RenderSettings.skybox = _skyMat;
+            }
+            else
+            {
+                var skyShader = Shader.Find("Skybox/Procedural");
+                if (skyShader != null)
+                {
+                    _skyMat = new Material(skyShader);
+                    RenderSettings.skybox = _skyMat;
+                }
             }
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.ExponentialSquared;

@@ -14,7 +14,7 @@ PlayerSettings:
     Android: 1
   AndroidBundleVersionCode: 1
   AndroidMinSdkVersion: 24
-  AndroidTargetSdkVersion: 34
+  AndroidTargetSdkVersion: 33
   androidTargetArchitectures: 2
   defaultInterfaceOrientation: 3
   allowedAutorotateToPortrait: 0

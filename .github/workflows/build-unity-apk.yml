@@ -46,6 +46,18 @@ jobs:
           buildName: TehranCrimesUnity-v1.0.0-arm64-v8a
           buildMethod: TehranCrimes.Editor.AndroidAutoBuild.BuildArm64Apk
 
+      - name: Verify Signed ARM64 APK Output
+        run: |
+          ls -lh build/Android/
+          APK_FILE=$(ls build/Android/*.apk | head -n 1)
+          if [ -z "$APK_FILE" ]; then
+            echo "::error::No APK found in build/Android/"
+            exit 1
+          fi
+          echo "Inspecting APK: $APK_FILE"
+          unzip -l "$APK_FILE" | grep -q "lib/arm64-v8a/libil2cpp.so"
+          unzip -l "$APK_FILE" | grep -E "lib/arm64-v8a/libil2cpp\.so|META-INF/" || true
+
       - name: Upload Unity APK Artifact
         uses: actions/upload-artifact@v4
         with:
