@@ -20,8 +20,8 @@ jobs:
 
       - name: Verify Unity License Secrets
         run: |
-          if [ -z "${{ secrets.UNITY_LICENSE }}" ]; then
-            echo "::error::UNITY_LICENSE secret is missing! Run the 'Request Unity Personal License (.alf)' workflow first, upload the .alf file to https://license.unity3d.com/manual to get your free .ulf file, then save its contents in Repository Settings -> Secrets -> UNITY_LICENSE (along with UNITY_EMAIL and UNITY_PASSWORD)."
+          if [ -z "${{ secrets.UNITY_LICENSE }}" ] || [ -z "${{ secrets.UNITY_EMAIL }}" ] || [ -z "${{ secrets.UNITY_PASSWORD }}" ]; then
+            echo "::error::Missing UNITY_LICENSE, UNITY_EMAIL, or UNITY_PASSWORD in GitHub Actions Secrets!"
             exit 1
           fi
 
