@@ -13,8 +13,8 @@ namespace TehranCrimes.Editor
     /// <summary>
     /// Headless Unity 2022.3 LTS Editor Builder for GitHub Actions (game-ci/unity-builder):
     /// Configures Normal Maps & Icon importers, creates URP Ultra-Graphics Pipeline Asset,
-    /// preserves URP Lit + Procedural Skybox shaders from stripping, generates TehranMain.unity,
-    /// configures IL2CPP + arm64-v8a Android settings, and builds the signed APK!
+    /// preserves required URP Lit variants + Procedural Skybox via scene materials (fast build!),
+    /// generates TehranMain.unity, configures IL2CPP + arm64-v8a Android settings, and builds the APK!
     /// </summary>
     public static class AndroidAutoBuild
     {
@@ -23,8 +23,8 @@ namespace TehranCrimes.Editor
         {
             ConfigureTextureImporters();
             ConfigureUrpUltraPipeline();
-            EnsureShadersIncluded(out Material litKeepMat, out Material skyKeepMat);
-            string scenePath = EnsureMainScene(litKeepMat, skyKeepMat);
+            Material[] keepMats = EnsureMaterialsIncluded(out Material skyKeepMat);
+            string scenePath = EnsureMainScene(keepMats, skyKeepMat);
             ConfigureAndroidArm64Settings();
 
             string outDir = Path.Combine("build", "Android");
@@ -122,39 +122,19 @@ namespace TehranCrimes.Editor
             QualitySettings.renderPipeline = urpAsset;
         }
 
-        private static void EnsureShadersIncluded(out Material litKeepMat, out Material skyKeepMat)
+        private static Material[] EnsureMaterialsIncluded(out Material skyKeepMat)
         {
             Directory.CreateDirectory("Assets/Resources/ShaderKeep");
 
             Shader urpLit = Shader.Find("Universal Render Pipeline/Lit");
             Shader skyProc = Shader.Find("Skybox/Procedural");
+            var sampleNorm = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Resources/Textures/asphalt_tehran_n.png");
 
-            // Add critical runtime shaders to AlwaysIncludedShaders so IL2CPP/URP never strips them
-            var graphicsSettingsObj = AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/GraphicsSettings.asset");
-            if (graphicsSettingsObj != null && graphicsSettingsObj.Length > 0)
-            {
-                var so = new SerializedObject(graphicsSettingsObj[0]);
-                var arrayProp = so.FindProperty("m_AlwaysIncludedShaders");
-                if (arrayProp != null && arrayProp.isArray)
-                {
-                    AddAlwaysIncludedShader(arrayProp, urpLit);
-                    AddAlwaysIncludedShader(arrayProp, skyProc);
-                    so.ApplyModifiedPropertiesWithoutUndo();
-                }
-            }
-
-            string litPath = "Assets/Resources/ShaderKeep/URP_Lit_Normal_Emissive.mat";
-            litKeepMat = AssetDatabase.LoadAssetAtPath<Material>(litPath);
-            if (litKeepMat == null && urpLit != null)
-            {
-                litKeepMat = new Material(urpLit);
-                litKeepMat.EnableKeyword("_NORMALMAP");
-                litKeepMat.EnableKeyword("_EMISSION");
-                litKeepMat.SetColor("_EmissionColor", Color.black);
-                var sampleNorm = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Resources/Textures/asphalt_tehran_n.png");
-                if (sampleNorm != null) litKeepMat.SetTexture("_BumpMap", sampleNorm);
-                AssetDatabase.CreateAsset(litKeepMat, litPath);
-            }
+            // Reference only the exact 4 URP/Lit keyword combinations used at runtime (never AlwaysIncludedShaders for URP/Lit!)
+            Material mSolid = CreateOrLoadMat("Assets/Resources/ShaderKeep/URP_Lit_Solid.mat", urpLit, false, false, null);
+            Material mNormal = CreateOrLoadMat("Assets/Resources/ShaderKeep/URP_Lit_Normal.mat", urpLit, true, false, sampleNorm);
+            Material mEmis = CreateOrLoadMat("Assets/Resources/ShaderKeep/URP_Lit_Emissive.mat", urpLit, false, true, null);
+            Material mNormEmis = CreateOrLoadMat("Assets/Resources/ShaderKeep/URP_Lit_Normal_Emissive.mat", urpLit, true, true, sampleNorm);
 
             string skyPath = "Assets/Resources/ShaderKeep/Tehran_Skybox_Procedural.mat";
             skyKeepMat = AssetDatabase.LoadAssetAtPath<Material>(skyPath);
@@ -165,22 +145,29 @@ namespace TehranCrimes.Editor
             }
 
             AssetDatabase.SaveAssets();
+            return new[] { mSolid, mNormal, mEmis, mNormEmis };
         }
 
-        private static void AddAlwaysIncludedShader(SerializedProperty arrayProp, Shader shader)
+        private static Material CreateOrLoadMat(string path, Shader shader, bool normalMap, bool emission, Texture2D normTex)
         {
-            if (shader == null) return;
-            for (int i = 0; i < arrayProp.arraySize; i++)
+            var m = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (m != null || shader == null) return m;
+            m = new Material(shader);
+            if (normalMap)
             {
-                if (arrayProp.GetArrayElementAtIndex(i).objectReferenceValue == shader)
-                    return;
+                m.EnableKeyword("_NORMALMAP");
+                if (normTex != null) m.SetTexture("_BumpMap", normTex);
             }
-            int idx = arrayProp.arraySize;
-            arrayProp.InsertArrayElementAtIndex(idx);
-            arrayProp.GetArrayElementAtIndex(idx).objectReferenceValue = shader;
+            if (emission)
+            {
+                m.EnableKeyword("_EMISSION");
+                m.SetColor("_EmissionColor", Color.white);
+            }
+            AssetDatabase.CreateAsset(m, path);
+            return m;
         }
 
-        private static string EnsureMainScene(Material litKeepMat, Material skyKeepMat)
+        private static string EnsureMainScene(Material[] keepMats, Material skyKeepMat)
         {
             Directory.CreateDirectory("Assets/Scenes");
             string scenePath = "Assets/Scenes/TehranMain.unity";
@@ -190,15 +177,19 @@ namespace TehranCrimes.Editor
             var gm = new GameObject("TehranGameManager");
             gm.AddComponent<TehranGameManager>();
 
-            // Hidden shader reference cube under terrain guarantees URP Lit + Normal + Emission variants compile into APK
-            if (litKeepMat != null)
+            // Hidden tiny reference cubes under terrain keep ONLY our 4 URP/Lit shader variants in APK (fast build!)
+            if (keepMats != null)
             {
-                var keeper = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                keeper.name = "ShaderVariantKeeper";
-                keeper.transform.position = new Vector3(0f, -150f, 0f);
-                keeper.transform.localScale = Vector3.one * 0.1f;
-                UnityEngine.Object.DestroyImmediate(keeper.GetComponent<Collider>());
-                keeper.GetComponent<Renderer>().sharedMaterial = litKeepMat;
+                for (int i = 0; i < keepMats.Length; i++)
+                {
+                    if (keepMats[i] == null) continue;
+                    var keeper = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                    keeper.name = "ShaderVariantKeeper_" + i;
+                    keeper.transform.position = new Vector3(i * 2f, -150f, 0f);
+                    keeper.transform.localScale = Vector3.one * 0.1f;
+                    UnityEngine.Object.DestroyImmediate(keeper.GetComponent<Collider>());
+                    keeper.GetComponent<Renderer>().sharedMaterial = keepMats[i];
+                }
             }
 
             EditorSceneManager.SaveScene(scene, scenePath);
